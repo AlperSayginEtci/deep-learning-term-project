@@ -1,0 +1,277 @@
+# DERIN OGRENME DONEM ODEVI KOD DOSYASI\n# Ogr Ad Soyad: \n# Ogr No: \n\n\n# --- CELL 3 ---\nimport torch
+import torch.nn as nn
+import torch.optim as optim
+from torchvision import datasets, transforms, models
+from torch.utils.data import DataLoader
+import matplotlib.pyplot as plt
+import numpy as np
+import os
+import seaborn as sns
+from sklearn.metrics import confusion_matrix, classification_report
+
+# Cihaz ayarı (GPU varsa kullanılır)
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+print(f'Kullanılan Cihaz: {device}')
+
+# Veri seti yolları (Klasör adlarını kendi bilgisayarınıza göre güncelleyin)
+# Not: Yönerge gereği standart MNIST/CIFAR10 dışı, en az 1000 görsel içeren Kaggle seti olmalıdır.
+train_dir = 'Train' 
+test_dir = 'Test'
+
+# Sınıf sayısını veri setine göre güncelleyeceğiz. Projede GTSRB olduğunu varsayarak 43 diyebiliriz.
+num_classes = 43
+\n\n# --- CELL 4 ---\n# Veri Ön İşleme ve Data Augmentation (Yönerge Madde: Ön İşleme Adımları)
+# 1. Boyutlandırma (Resize): Tüm resimleri standart modele uygun hale getirir.
+# 2. Normalizasyon: Eğitim kararlılığını artırır (değerleri 0 merkezli yapar).
+# 3. Data Augmentation: Döndürme, kaydırma vb. ile overfitti engeller.
+
+train_transform = transforms.Compose([
+    transforms.Resize((32, 32)),
+    transforms.RandomRotation(15), # Veriyi çoğaltarak Overfitti önler
+    transforms.RandomAffine(degrees=0, translate=(0.1, 0.1)),
+    transforms.ToTensor(),
+    transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
+])
+
+test_transform = transforms.Compose([
+    transforms.Resize((32, 32)),
+    transforms.ToTensor(),
+    transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
+])
+
+# Klasörleri okuyup DataLoader oluşturuyoruz
+try:
+    train_dataset = datasets.ImageFolder(train_dir, transform=train_transform)
+    test_dataset = datasets.ImageFolder(test_dir, transform=test_transform)
+
+    train_loader = DataLoader(train_dataset, batch_size=64, shuffle=True)
+    test_loader = DataLoader(test_dataset, batch_size=64, shuffle=False)
+    
+    num_classes = len(train_dataset.classes)
+    class_names = train_dataset.classes
+    print(f"Toplam Sınıf: {num_classes}, Train Adet: {len(train_dataset)}, Test Adet: {len(test_dataset)}")
+except Exception as e:
+    print("Veri Seti Bulunamadı! Klasör isimlerinin (Train/Test) doğru olduğuna emin olun.", e)
+    # Kodun hata vermeden incelenebilmesi için mock data
+    print("Test amaçlı dummy veriler oluşturulacak.")
+    class_names = [str(i) for i in range(num_classes)]
+\n\n# --- CELL 6 ---\n# -----------------------------------------------------
+# GENEL EĞİTİM VE TEST DÖNGÜSÜ (Ödevdeki Senaryolar İçin)
+# -----------------------------------------------------
+
+def train_model(model, train_loader, criterion, optimizer, device, epochs=5):
+    history = {'loss': [], 'acc': []}
+    for epoch in range(epochs):
+        model.train()
+        running_loss = 0.0
+        correct, total = 0, 0
+        
+        for images, labels in train_loader:
+            images, labels = images.to(device), labels.to(device)
+            optimizer.zero_grad()
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+            loss.backward()
+            optimizer.step()
+            
+            running_loss += loss.item()
+            _, predicted = torch.max(outputs.data, 1)
+            total += labels.size(0)
+            correct += (predicted == labels).sum().item()
+            
+        epoch_loss = running_loss / len(train_loader)
+        epoch_acc = 100 * correct / total
+        history['loss'].append(epoch_loss)
+        history['acc'].append(epoch_acc)
+        print(f"Epoch [{epoch+1}/{epochs}], Loss: {epoch_loss:.4f}, Acc: %{epoch_acc:.2f}")
+    return history
+
+def plot_history(histories, title="Öğrenme Hızı Analizi"):
+    plt.figure(figsize=(10, 4))
+    for label, hist in histories.items():
+        plt.plot(hist['loss'], label=f"{label} Loss")
+    plt.title(title)
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss')
+    plt.legend()
+    plt.grid(True)
+    plt.show()
+\n\n# --- CELL 9 ---\n# Sınıf yapıları
+class BaseCNN(nn.Module):
+    def __init__(self, num_classes=43, use_dropout=False):
+        super(BaseCNN, self).__init__()
+        self.conv1 = nn.Conv2d(3, 32, kernel_size=3, padding=1)
+        self.pool = nn.MaxPool2d(2, 2)
+        self.fc1 = nn.Linear(32 * 16 * 16, 512)
+        self.dropout = nn.Dropout(0.5) if use_dropout else nn.Identity()
+        self.fc2 = nn.Linear(512, num_classes)
+
+    def forward(self, x):
+        x = self.pool(torch.relu(self.conv1(x)))
+        x = x.view(x.size(0), -1)
+        x = torch.relu(self.fc1(x))
+        x = self.dropout(x)
+        x = self.fc2(x)
+        return x
+
+def get_vgg16(num_classes):
+    model = models.vgg16(pretrained=False)
+    # Sınıflandırıcı kısmını proje verimize göre değiştiriyoruz
+    model.classifier[6] = nn.Linear(model.classifier[6].in_features, num_classes)
+    return model
+
+def get_resnet50(num_classes, pretrained=False):
+    model = models.resnet50(pretrained=pretrained)
+    model.fc = nn.Linear(model.fc.in_features, num_classes)
+    return model
+
+def get_mobilenet(num_classes):
+    model = models.mobilenet_v2(pretrained=False)
+    model.classifier[1] = nn.Linear(model.classifier[1].in_features, num_classes)
+    return model
+
+def get_efficientnet(num_classes):
+    model = models.efficientnet_b0(pretrained=False)
+    model.classifier[1] = nn.Linear(model.classifier[1].in_features, num_classes)
+    return model
+\n\n# --- CELL 11 ---\n# Dropout OLMADAN (Aşırı ezberleme potansiyeli)
+print("-- Model: Dropout KAPALI --")
+model_overfit = BaseCNN(use_dropout=False).to(device)
+optimizer = optim.Adam(model_overfit.parameters(), lr=0.001)
+# history_overfit = train_model(model_overfit, train_loader, nn.CrossEntropyLoss(), optimizer, device, epochs=5)
+
+# Dropout AKTİF (Regularization - Ödev Şartı)
+print("\n-- Model: Dropout AÇIK (Overfit Çözümü) --")
+model_dropout = BaseCNN(use_dropout=True).to(device)
+optimizer_drop = optim.Adam(model_dropout.parameters(), lr=0.001)
+# history_dropout = train_model(model_dropout, train_loader, nn.CrossEntropyLoss(), optimizer_drop, device, epochs=5)
+\n\n# --- CELL 13 ---\nlearning_rates = [0.1, 0.001, 0.0001]
+lr_histories = {}
+
+# NOT: Gerçek eğitim verisi üzerinde deneme için yoruma alınmıştır, yorumu açarak eğitebilirsiniz.
+for lr in learning_rates:
+    print(f"\n--- LR={lr} Deneniyor ---")
+    model_lr = BaseCNN(use_dropout=True).to(device)
+    opt = optim.Adam(model_lr.parameters(), lr=lr)
+    hist = train_model(model_lr, train_loader, nn.CrossEntropyLoss(), opt, device, epochs=3)
+    lr_histories[f"LR={lr}"] = hist
+#
+plot_history(lr_histories, "Farklı LR Değerlerinin Kayıp (Loss) Azalmasına Etkisi")
+\n\n# --- CELL 15 ---\n# ResNet50 Sıfırdan Eğitim (Scratch)
+print("ResNet50 (Scratch) Mimarisi Hazırlanıyor...")
+resnet_scratch = get_resnet50(num_classes, pretrained=False).to(device)
+
+# ResNet50 Transfer Learning (ImageNet Ağırlıklarıyla)
+print("ResNet50 (Pretrained - Fine tuning) Hazırlanıyor...")
+resnet_pretrained = get_resnet50(num_classes, pretrained=True).to(device)
+
+# Burada iki modeli çalıştırıp Loss eğrisinde Pretrained'in çok daha hızlı yakınsadığını gözlemleyeceğiz.
+# hist_scratch = train_model(resnet_scratch, train_loader, nn.CrossEntropyLoss(), optim.Adam(resnet_scratch.parameters(), lr=0.001), device, epochs=3)
+# hist_pretrained = train_model(resnet_pretrained, train_loader, nn.CrossEntropyLoss(), optim.Adam(resnet_pretrained.parameters(), lr=0.001), device, epochs=3)
+\n\n# --- CELL 17 ---\ndef evaluate_and_error_analysis(model, test_loader, device, class_names):
+    model.eval()
+    y_true = []
+    y_pred = []
+    wrong_images = []
+    wrong_labels = []
+    wrong_preds = []
+    
+    with torch.no_grad():
+        for images, labels in test_loader:
+            images, labels = images.to(device), labels.to(device)
+            outputs = model(images)
+            _, predicted = torch.max(outputs, 1)
+            
+            y_true.extend(labels.cpu().numpy())
+            y_pred.extend(predicted.cpu().numpy())
+            
+            # Yanlış tahminleri yakalayalım (Hata Analizi İçin)
+            for i in range(len(labels)):
+                if predicted[i] != labels[i] and len(wrong_images) < 8:
+                    # Görüntüyü CPU'ya alıp tensor halinden çıkartalım
+                    img = images[i].cpu().numpy().transpose((1, 2, 0))
+                    # Normalizasyonu tersine çevir
+                    img = img * 0.5 + 0.5 
+                    wrong_images.append(img)
+                    wrong_labels.append(labels[i].item())
+                    wrong_preds.append(predicted[i].item())
+
+    # Slaytlarda istenen Metrikler
+    print("\n--- SINIFLANDIRMA RAPORU (Precision, Recall, F1-Score) ---")
+    print(classification_report(y_true, y_pred))
+    
+    # Karmaşıklık Matrisi
+    cm = confusion_matrix(y_true, y_pred)
+    plt.figure(figsize=(10,8))
+    sns.heatmap(cm, annot=False, cmap='Blues')
+    plt.title('Karmaşıklık Matrisi (Confusion Matrix)')
+    plt.xlabel('Tahmin Edilen')
+    plt.ylabel('Gerçek Sınıf')
+    plt.show()
+
+    # HATA ANALİZİ: Yanlış Tahmin Edilen 8 Görsel (Mühendislik Yorumu İçin)
+    if len(wrong_images) > 0:
+        print("\n--- HATA ANALİZİ (MÜHENDİSLİK YORUMU ALANI) ---")
+        fig, axes = plt.subplots(2, 4, figsize=(15, 8))
+        for idx, ax in enumerate(axes.flatten()):
+            if idx < len(wrong_images):
+                ax.imshow(np.clip(wrong_images[idx], 0, 1))
+                ax.set_title(f"Gerçek: Sınıf {wrong_labels[idx]}\nTahmin: Sınıf {wrong_preds[idx]}", color="red")
+                ax.axis('off')
+        plt.tight_layout()
+        plt.show()
+
+# Değerlendirme Çalıştırması (Model Önceden eğitildiğinde çalıştırılmalıdır)
+# evaluate_and_error_analysis(model_dropout, test_loader, device, class_names)
+\n\n# --- CELL 19 ---\n# == TÜM MODELLERİN OTOMATİK EĞİTİMİ VE KARŞILAŞTIRILMASI (ZAMAN TASARRUFLU VERSİYON) ==
+# Uyarı: Bu hücrenin hatasız çalışması için yukarıdaki Senaryo 1'de 'model_dropout'
+# ve Senaryo 3'te 'resnet_pretrained' modellerinin kodlarındaki yorumların kaldırılıp eğitilmiş olması gerekir.
+
+missing_models = {
+    'VGG16': get_vgg16(num_classes).to(device),
+    'MobileNetV2': get_mobilenet(num_classes).to(device),
+    'EfficientNetB0': get_efficientnet(num_classes).to(device)
+}
+
+# CNN ve ResNet'i yukarıda kaç tur eğittiyseniz burayı da o yapmak adil yarış için şarttır.
+target_epochs = 3 
+model_test_accuracies = {}
+
+# 1) Sadece Daha Önce Hiç Eğitilmemiş Kalan 3 Modeli Eğit (Gereksiz model eğitmekten kurtulduk!)
+for model_name, m in missing_models.items():
+    print(f'\n>> {model_name} Modeli Eğitiliyor ({target_epochs} Epoch)...')
+    opt = optim.Adam(m.parameters(), lr=0.001)
+    train_model(m, train_loader, nn.CrossEntropyLoss(), opt, device, epochs=target_epochs)
+
+# 2) Tüm Modelleri 5'li Listede Topla (Eskiler + Yeni Eğitilenler)
+# Eğer yukarılarda bu iki modeli (model_dropout, resnet_pretrained) henüz eğitmediyseniz hata verir.
+all_ready_models = {
+    'BaseCNN (Senaryo 1)': model_dropout,
+    'ResNet50 (Senaryo 3)': resnet_pretrained,
+    'VGG16 (Yeni)': missing_models['VGG16'],
+    'MobileNetV2 (Yeni)': missing_models['MobileNetV2'],
+    'EfficientNetB0 (Yeni)': missing_models['EfficientNetB0']
+}
+
+# 3) Hepsini Test Verisiyle Adaletli Bir Şekilde Test Et ve Tabloya Bas
+for model_name, m in all_ready_models.items():
+    m.eval()
+    correct, total = 0, 0
+    with torch.no_grad():
+        for images, labels in test_loader:
+            images, labels = images.to(device), labels.to(device)
+            outputs = m(images)
+            _, predicted = torch.max(outputs, 1)
+            total += labels.size(0)
+            correct += (predicted == labels).sum().item()
+            
+    acc = 100 * correct / total
+    model_test_accuracies[model_name] = acc
+
+print('\n======================================================')
+print('TÜM MODELLERİN KARŞILAŞTIRMALI ÖZET SONUÇ TABLOSU')
+print('======================================================')
+for model_name, acc in model_test_accuracies.items():
+    print(f'{model_name:23s} | Doğruluk (Accuracy) : %{acc:.2f}')
+print('======================================================')
+\n

@@ -1,0 +1,6 @@
+.venv/
+archive.zip
+archive/
+*.pth
+__pycache__/
+.ipynb_checkpoints/
