@@ -207,9 +207,14 @@ h_{prefix}_r=train_with_val({prefix}_reg,train_loader,test_loader,crit,opt_r,EPO
 
 plot_s1(h_{prefix}_nr, h_{prefix}_r, '{model_name}')"""))
 
+    cells.append(md(f"#### {model_name} S1 – Performans Değerlendirmesi"))
+    cells.append(code(f"""final_eval({prefix}_noreg, test_loader, '{model_name}_NoReg')
+final_eval({prefix}_reg,   test_loader, '{model_name}_L2Reg')"""))
+
     # S2
     cells.append(md(f"### Senaryo 2 – Learning Rate Analizi ({model_name})"))
     cells.append(code(f"""{prefix}_lr_hist={{}}
+{prefix}_lr_models={{}}
 {prefix}_best=None; {prefix}_best_acc=0
 
 for lr in [0.1, 0.001, 0.0001]:
@@ -218,12 +223,17 @@ for lr in [0.1, 0.001, 0.0001]:
     opt=optim.Adam(m.parameters(),lr=lr,weight_decay=1e-4)
     h=train_model(m,train_loader,crit,opt,EPOCHS_S2)
     {prefix}_lr_hist[f'LR={{lr}}']=h
+    {prefix}_lr_models[f'LR={{lr}}']=m
     acc=get_acc(m,test_loader)
     print(f'  Test Acc: %{{acc:.2f}}')
     if acc>{prefix}_best_acc:
         {prefix}_best_acc=acc; {prefix}_best=m
 
 plot_s2({prefix}_lr_hist, '{model_name}')"""))
+
+    cells.append(md(f"#### {model_name} S2 – Her LR için Performans Değerlendirmesi"))
+    cells.append(code(f"""for lr_key, m in {prefix}_lr_models.items():
+    final_eval(m, test_loader, f'{model_name}_{{lr_key}}')"""))
 
     # S3
     cells.append(md(f"### Senaryo 3 – Transfer Learning ({model_name}: Pretrained vs Scratch)"))
@@ -243,9 +253,9 @@ plot_s3(h_{prefix}_pt, h_{prefix}_sc, '{model_name}')
 {prefix}_final = {prefix}_pt if pt_acc>sc_acc else {prefix}_sc
 {prefix}_final_acc = max(pt_acc, sc_acc)"""))
 
-    # Final Eval
-    cells.append(md(f"### {model_name} – Final Performans (Confusion Matrix + F1 + Hata Analizi)"))
-    cells.append(code(f"""final_eval({prefix}_final, test_loader, '{model_name}')"""))
+    cells.append(md(f"#### {model_name} S3 – Performans Değerlendirmesi (Scratch vs Pretrained)"))
+    cells.append(code(f"""final_eval({prefix}_sc, test_loader, '{model_name}_Scratch')
+final_eval({prefix}_pt, test_loader, '{model_name}_Pretrained')"""))
 
 # FINAL KARŞILAŞTIRMA
 cells.append(md("---\n## Final: 5 Model Karşılaştırmalı Özet"))
