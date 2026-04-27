@@ -21,9 +21,15 @@ print(f'Cihaz: {device}')
 NUM_CLASSES = 43
 # 64x64 – AlexNet ve tüm modeller için yeterli
 IMG_SIZE    = 64
-EPOCHS_S1   = 5
-EPOCHS_S2   = 3
-EPOCHS_S3   = 3"""))
+
+# RTX 3060 Ti – Per-model epoch ayarları (VGG yavaş olduğu için az tutuldu)
+MODEL_EPOCHS = {
+    'AlexNet'       : {'s1':15, 's2':7, 's3':10},
+    'VGG16-BN'      : {'s1': 8, 's2':5, 's3': 5},
+    'ResNet50'      : {'s1':12, 's2':7, 's3':10},
+    'MobileNetV2'   : {'s1':15, 's2':7, 's3':10},
+    'EfficientNetB0': {'s1':12, 's2':7, 's3':10},
+}"""))
 
 cells.append(code("""train_tf = T.Compose([T.Resize((IMG_SIZE,IMG_SIZE)), T.RandomRotation(15),
                       T.RandomAffine(0,translate=(0.1,0.1)),
@@ -186,6 +192,7 @@ MODELS=[
     ('EfficientNetB0','eff',      'make_efficientnet'),
 ]
 
+
 for model_name, prefix, factory in MODELS:
     cells.append(md(f"---\n## Model: {model_name}"))
 
@@ -197,13 +204,13 @@ for model_name, prefix, factory in MODELS:
 print('--- {model_name} No-Reg ---')
 {prefix}_noreg={factory}(NUM_CLASSES,pretrained=False).to(device)
 opt_nr=optim.Adam({prefix}_noreg.parameters(),lr=0.001)
-h_{prefix}_nr=train_with_val({prefix}_noreg,train_loader,test_loader,crit,opt_nr,EPOCHS_S1)
+h_{prefix}_nr=train_with_val({prefix}_noreg,train_loader,test_loader,crit,opt_nr,MODEL_EPOCHS['{model_name}']['s1'])
 
 # S1B – L2 Regularization (weight_decay=1e-4)
 print('--- {model_name} L2 Reg ---')
 {prefix}_reg={factory}(NUM_CLASSES,pretrained=False).to(device)
 opt_r=optim.Adam({prefix}_reg.parameters(),lr=0.001,weight_decay=1e-4)
-h_{prefix}_r=train_with_val({prefix}_reg,train_loader,test_loader,crit,opt_r,EPOCHS_S1)
+h_{prefix}_r=train_with_val({prefix}_reg,train_loader,test_loader,crit,opt_r,MODEL_EPOCHS['{model_name}']['s1'])
 
 plot_s1(h_{prefix}_nr, h_{prefix}_r, '{model_name}')"""))
 
@@ -221,7 +228,7 @@ for lr in [0.1, 0.001, 0.0001]:
     print(f'--- {model_name} LR={{lr}} ---')
     m={factory}(NUM_CLASSES,pretrained=False).to(device)
     opt=optim.Adam(m.parameters(),lr=lr,weight_decay=1e-4)
-    h=train_model(m,train_loader,crit,opt,EPOCHS_S2)
+    h=train_model(m,train_loader,crit,opt,MODEL_EPOCHS['{model_name}']['s2'])
     {prefix}_lr_hist[f'LR={{lr}}']=h
     {prefix}_lr_models[f'LR={{lr}}']=m
     acc=get_acc(m,test_loader)
@@ -239,12 +246,12 @@ plot_s2({prefix}_lr_hist, '{model_name}')"""))
     cells.append(md(f"### Senaryo 3 – Transfer Learning ({model_name}: Pretrained vs Scratch)"))
     cells.append(code(f"""print('--- {model_name} Scratch ---')
 {prefix}_sc={factory}(NUM_CLASSES,pretrained=False).to(device)
-h_{prefix}_sc=train_model({prefix}_sc,train_loader,crit,optim.Adam({prefix}_sc.parameters(),lr=0.001),EPOCHS_S3)
+h_{prefix}_sc=train_model({prefix}_sc,train_loader,crit,optim.Adam({prefix}_sc.parameters(),lr=0.001),MODEL_EPOCHS['{model_name}']['s3'])
 sc_acc=get_acc({prefix}_sc,test_loader); print(f'Scratch: %{{sc_acc:.2f}}')
 
 print('--- {model_name} Pretrained ---')
 {prefix}_pt={factory}(NUM_CLASSES,pretrained=True).to(device)
-h_{prefix}_pt=train_model({prefix}_pt,train_loader,crit,optim.Adam({prefix}_pt.parameters(),lr=0.0001),EPOCHS_S3)
+h_{prefix}_pt=train_model({prefix}_pt,train_loader,crit,optim.Adam({prefix}_pt.parameters(),lr=0.0001),MODEL_EPOCHS['{model_name}']['s3'])
 pt_acc=get_acc({prefix}_pt,test_loader); print(f'Pretrained: %{{pt_acc:.2f}}')
 
 plot_s3(h_{prefix}_pt, h_{prefix}_sc, '{model_name}')
