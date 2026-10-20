@@ -7,8 +7,7 @@
 <br>
 
 **Ödev Konusu:** Derin Evrişimli Sinir Ağlarında (CNN) Hiperparametre Optimizasyonu ve Model Performansının Analizi  
-**Öğrenci Adı Soyadı:** Alper Saygın Etci  
-**Öğrenci Numarası:** 202213709003  
+**Öğrenci:** Alper Saygın Etci  
 
 ---
 
